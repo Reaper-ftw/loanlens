@@ -1,0 +1,15 @@
+# Local Python and Streamlit files
+__pycache__/
+*.py[cod]
+.streamlit/secrets.toml
+venv/
+.venv/
+
+# Training-only data and local package cache
+work/
+data/loan_approval_data.csv
+data/loan_approval_cleaned.csv
+
+# OS files
+.DS_Store
+Thumbs.db
