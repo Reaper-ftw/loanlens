@@ -1,10 +1,10 @@
-# LoanLens — Approval Calculator
+# Loan Lenz — Approval Calculator
 
 A direct-to-user Streamlit calculator. Visitors enter income, credit score, debt-to-income ratio, savings, collateral value, and employment status; the app returns an estimated approval percentage.
 
 ## Live demo
 
-[Open LoanLens](https://ndl3ggw6pzmx5bcbj4pym2.streamlit.app/)
+[Open Loan Lenz](https://ndl3ggw6pzmx5bcbj4pym2.streamlit.app/)
 
 ## Included model
 
