@@ -12,9 +12,9 @@ The supplied CSV was cleaned and used to train the included model. Its 50 rows w
 
 ## Explain an estimate
 
-After calculating a score, select **Explain this estimate**. The optional AI response uses the OpenAI Responses API and receives only the rounded model score. It explains what the score represents. The dashboard's input reference ranges are fixed display rules.
+After calculating a score, select **Explain this estimate**. The configured AI provider receives only the rounded model score and explains what it represents. The dashboard's input reference ranges are fixed display rules.
 
-To enable AI locally, set the server's `OPENAI_API_KEY` environment variable or add a top-level `OPENAI_API_KEY` value to `.streamlit/secrets.toml`. On Streamlit Community Cloud, use the app's **Settings → Secrets** panel. Keep the key out of GitHub. API requests use the configured API account's quota. With no key or if the API call fails, the app displays a built-in explanation.
+Set `XAI_API_KEY` for Grok or `OPENAI_API_KEY` for OpenAI. If both keys are configured, the app uses Grok. Set the key as an environment variable or a top-level value in `.streamlit/secrets.toml` locally. On Streamlit Community Cloud, use the app's **Settings → Secrets** panel. Keep the key out of GitHub. API requests from viewers use the configured API account's quota. With no key or if the API call fails, the app displays a built-in explanation.
 
 ## Run locally
 
