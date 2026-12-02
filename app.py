@@ -36,7 +36,9 @@ NUMERIC_COLUMNS = [
 ]
 CATEGORICAL_COLUMNS = ["Employment_Status"]
 INPUT_COLUMNS = NUMERIC_COLUMNS + CATEGORICAL_COLUMNS
-EXPLANATION_MODEL = "gpt-6-luna"
+OPENAI_EXPLANATION_MODEL = "gpt-6-luna"
+GROK_EXPLANATION_MODEL = "grok-4.3"
+XAI_BASE_URL = "https://api.x.ai/v1"
 
 
 @st.cache_resource(show_spinner="Loading the approval model…")
@@ -47,32 +49,46 @@ def load_model():
     return joblib.load(MODEL_PATH), metrics
 
 
-def explanation_api_key() -> str:
-    """Read an optional server-side key for score explanations."""
-    if key := os.environ.get("OPENAI_API_KEY", "").strip():
+def explanation_api_key(name: str) -> str:
+    """Read a server-side provider key from the environment or Streamlit secrets."""
+    if key := os.environ.get(name, "").strip():
         return key
     try:
-        return str(st.secrets.get("OPENAI_API_KEY", "")).strip()
+        return str(st.secrets.get(name, "")).strip()
     except FileNotFoundError:
         return ""
 
 
 @st.cache_data(max_entries=101, show_spinner=False)
-def generate_explanation(score: str, _api_key: str) -> str:
+def generate_explanation(score: str, provider: str, _api_key: str) -> str:
     """Generate reusable text for a whole-number score without sending form inputs."""
-    with OpenAI(api_key=_api_key, timeout=12, max_retries=0) as client:
-        response = client.responses.create(
-            model=EXPLANATION_MODEL,
-            instructions=(
-                "Explain in two short plain-English sentences what this demo classifier's "
-                "estimated loan approval score means. Use only the supplied score. Do not "
-                "attribute it to any applicant input or infer eligibility, give advice, "
-                "or promise an outcome. State that a lender makes its own decision."
-            ),
-            input=f"LoanLens demo model's rounded estimated approval score: {score}.",
-            max_output_tokens=300,
-            store=False,
+    instructions = (
+        "Explain in two short plain-English sentences what this demo classifier's "
+        "estimated loan approval score means. Use only the supplied score. Do not "
+        "attribute it to any applicant input or infer eligibility, give advice, "
+        "or promise an outcome. State that a lender makes its own decision."
+    )
+    request: dict = {
+        "model": OPENAI_EXPLANATION_MODEL,
+        "instructions": instructions,
+        "input": f"LoanLens demo model's rounded estimated approval score: {score}.",
+        "max_output_tokens": 300,
+        "store": False,
+    }
+    base_url = None
+    if provider == "Grok":
+        base_url = XAI_BASE_URL
+        request.update(
+            model=GROK_EXPLANATION_MODEL,
+            input=[
+                {"role": "system", "content": request.pop("instructions")},
+                {"role": "user", "content": request["input"]},
+            ],
+            reasoning={"effort": "none"},
         )
+
+    with OpenAI(api_key=_api_key, base_url=base_url, timeout=12, max_retries=0) as client:
+        response = client.responses.create(**request)
     explanation = response.output_text.strip()
     if response.status != "completed" or not explanation:
         raise ValueError("The provider did not return a complete explanation.")
@@ -82,9 +98,12 @@ def generate_explanation(score: str, _api_key: str) -> str:
 def show_score_explanation(probability: float) -> None:
     """Explain the displayed estimate, with a local explanation when AI is unavailable."""
     score = f"{probability:.0%}"
-    api_key = explanation_api_key()
+    grok_key = explanation_api_key("XAI_API_KEY")
+    provider = "Grok" if grok_key else "OpenAI"
+    api_key = grok_key or explanation_api_key("OPENAI_API_KEY")
     if api_key:
-        st.caption("AI explanations send only the rounded estimate to OpenAI.")
+        destination = "xAI" if provider == "Grok" else provider
+        st.caption(f"AI explanations send only the rounded estimate to {destination}.")
     if st.button("Explain this estimate", key="explain_loan_lenz"):
         explanation = (
             f"{score} is the approval estimate produced by the LoanLens demo model. "
@@ -94,8 +113,8 @@ def show_score_explanation(probability: float) -> None:
         if api_key:
             try:
                 with st.spinner("Writing an explanation…"):
-                    explanation = generate_explanation(score, api_key)
-                label = "AI-generated explanation"
+                    explanation = generate_explanation(score, provider, api_key)
+                label = f"AI-generated explanation by {provider}"
             except (OpenAIError, ValueError):
                 label = "Score explanation · AI temporarily unavailable"
         st.session_state["loan_lenz_explanation"] = label, explanation
