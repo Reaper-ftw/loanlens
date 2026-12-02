@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from html import escape
 import json
+import logging
 import os
 from pathlib import Path
 
@@ -38,6 +39,8 @@ CATEGORICAL_COLUMNS = ["Employment_Status"]
 INPUT_COLUMNS = NUMERIC_COLUMNS + CATEGORICAL_COLUMNS
 OPENAI_EXPLANATION_MODEL = "gpt-6-luna"
 GROK_EXPLANATION_MODEL = "grok-4.3"
+GROQ_BASE_URL = "https://api.groq.com/openai/v1"
+GROQ_EXPLANATION_MODEL = "openai/gpt-oss-120b"
 XAI_BASE_URL = "https://api.x.ai/v1"
 
 
@@ -76,7 +79,10 @@ def generate_explanation(score: str, provider: str, _api_key: str) -> str:
         "store": False,
     }
     base_url = None
-    if provider == "Grok":
+    if provider == "GroqCloud":
+        base_url = GROQ_BASE_URL
+        request.update(model=GROQ_EXPLANATION_MODEL, reasoning={"effort": "low"}, max_output_tokens=800)
+    elif provider == "Grok":
         base_url = XAI_BASE_URL
         request.update(
             model=GROK_EXPLANATION_MODEL,
@@ -98,9 +104,18 @@ def generate_explanation(score: str, provider: str, _api_key: str) -> str:
 def show_score_explanation(probability: float) -> None:
     """Explain the displayed estimate, with a local explanation when AI is unavailable."""
     score = f"{probability:.0%}"
+    groq_key = explanation_api_key("GROQ_API_KEY")
     grok_key = explanation_api_key("XAI_API_KEY")
-    provider = "Grok" if grok_key else "OpenAI"
-    api_key = grok_key or explanation_api_key("OPENAI_API_KEY")
+    # Some existing deployments saved their GroqCloud key under the xAI setting.
+    if grok_key.startswith("gsk_"):
+        groq_key = groq_key or grok_key
+        grok_key = ""
+    if groq_key:
+        provider, api_key = "GroqCloud", groq_key
+    elif grok_key:
+        provider, api_key = "Grok", grok_key
+    else:
+        provider, api_key = "OpenAI", explanation_api_key("OPENAI_API_KEY")
     if api_key:
         destination = "xAI" if provider == "Grok" else provider
         st.caption(f"AI explanations send only the rounded estimate to {destination}.")
@@ -115,7 +130,11 @@ def show_score_explanation(probability: float) -> None:
                 with st.spinner("Writing an explanation…"):
                     explanation = generate_explanation(score, provider, api_key)
                 label = f"AI-generated explanation by {provider}"
-            except (OpenAIError, ValueError):
+            except (OpenAIError, ValueError) as exc:
+                logging.getLogger(__name__).warning(
+                    "%s explanation failed (%s, HTTP %s)",
+                    provider, type(exc).__name__, getattr(exc, "status_code", None),
+                )
                 label = "Score explanation · AI temporarily unavailable"
         st.session_state["loan_lenz_explanation"] = label, explanation
 

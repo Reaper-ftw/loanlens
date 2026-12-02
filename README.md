@@ -14,7 +14,7 @@ The supplied CSV was cleaned and used to train the included model. Its 50 rows w
 
 After calculating a score, select **Explain this estimate**. The configured AI provider receives only the rounded model score and explains what it represents. The dashboard's input reference ranges are fixed display rules.
 
-Set `XAI_API_KEY` for Grok or `OPENAI_API_KEY` for OpenAI. If both keys are configured, the app uses Grok. Set the key as an environment variable or a top-level value in `.streamlit/secrets.toml` locally. On Streamlit Community Cloud, use the app's **Settings → Secrets** panel. Keep the key out of GitHub. API requests from viewers use the configured API account's quota. With no key or if the API call fails, the app displays a built-in explanation.
+Set `GROQ_API_KEY` for GroqCloud (GPT-OSS 120B), `XAI_API_KEY` for xAI (Grok), or `OPENAI_API_KEY` for OpenAI. If multiple keys are configured, the app prefers GroqCloud, then xAI, then OpenAI. Set the key as an environment variable or a top-level value in `.streamlit/secrets.toml` locally. On Streamlit Community Cloud, use the app's **Settings → Secrets** panel. Keep the key out of GitHub. API requests from viewers use the configured API account's quota. With no key or if the API call fails, the app displays a built-in explanation.
 
 ## Run locally
 
