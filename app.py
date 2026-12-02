@@ -8,9 +8,11 @@ from __future__ import annotations
 
 from html import escape
 import json
+import os
 from pathlib import Path
 
 import joblib
+from openai import OpenAI, OpenAIError
 import pandas as pd
 import streamlit as st
 
@@ -34,6 +36,7 @@ NUMERIC_COLUMNS = [
 ]
 CATEGORICAL_COLUMNS = ["Employment_Status"]
 INPUT_COLUMNS = NUMERIC_COLUMNS + CATEGORICAL_COLUMNS
+EXPLANATION_MODEL = "gpt-6-luna"
 
 
 @st.cache_resource(show_spinner="Loading the approval model…")
@@ -42,6 +45,65 @@ def load_model():
     with METRICS_PATH.open(encoding="utf-8") as file:
         metrics = json.load(file)
     return joblib.load(MODEL_PATH), metrics
+
+
+def explanation_api_key() -> str:
+    """Read an optional server-side key for score explanations."""
+    if key := os.environ.get("OPENAI_API_KEY", "").strip():
+        return key
+    try:
+        return str(st.secrets.get("OPENAI_API_KEY", "")).strip()
+    except FileNotFoundError:
+        return ""
+
+
+@st.cache_data(max_entries=101, show_spinner=False)
+def generate_explanation(score: str, _api_key: str) -> str:
+    """Generate reusable text for a whole-number score without sending form inputs."""
+    with OpenAI(api_key=_api_key, timeout=12, max_retries=0) as client:
+        response = client.responses.create(
+            model=EXPLANATION_MODEL,
+            instructions=(
+                "Explain in two short plain-English sentences what this demo classifier's "
+                "estimated loan approval score means. Use only the supplied score. Do not "
+                "attribute it to any applicant input or infer eligibility, give advice, "
+                "or promise an outcome. State that a lender makes its own decision."
+            ),
+            input=f"LoanLens demo model's rounded estimated approval score: {score}.",
+            max_output_tokens=300,
+            store=False,
+        )
+    explanation = response.output_text.strip()
+    if response.status != "completed" or not explanation:
+        raise ValueError("The provider did not return a complete explanation.")
+    return explanation
+
+
+def show_score_explanation(probability: float) -> None:
+    """Explain the displayed estimate, with a local explanation when AI is unavailable."""
+    score = f"{probability:.0%}"
+    api_key = explanation_api_key()
+    if api_key:
+        st.caption("AI explanations send only the rounded estimate to OpenAI.")
+    if st.button("Explain this estimate", key="explain_loan_lenz"):
+        explanation = (
+            f"{score} is the approval estimate produced by the LoanLens demo model. "
+            "A lender makes its own decision."
+        )
+        label = "Score explanation"
+        if api_key:
+            try:
+                with st.spinner("Writing an explanation…"):
+                    explanation = generate_explanation(score, api_key)
+                label = "AI-generated explanation"
+            except (OpenAIError, ValueError):
+                label = "Score explanation · AI temporarily unavailable"
+        st.session_state["loan_lenz_explanation"] = label, explanation
+
+    if saved := st.session_state.get("loan_lenz_explanation"):
+        label, explanation = saved
+        st.caption(label)
+        st.text(explanation)
 
 
 def format_currency(value: int | float) -> str:
@@ -173,7 +235,7 @@ def render_result(result: dict) -> str:
             <div class="confidence-track" aria-label="Estimated approval probability {probability:.0%}">
                 <span style="width: {probability:.1%}"></span>
             </div>
-            <p class="factor-heading">What shaped this estimate</p>
+            <p class="factor-heading">Input reference ranges</p>
             <div class="factor-list">{factors}</div>
         </section>
     """
@@ -513,6 +575,7 @@ with form_column:
     )
 
 if submitted:
+    st.session_state.pop("loan_lenz_explanation", None)
     dti_ratio = dti_percent / 100
     applicant = pd.DataFrame(
         [
@@ -550,6 +613,7 @@ with result_column:
     with st.container(border=True):
         if result := st.session_state.get("loan_lenz_result"):
             st.markdown(render_result(result), unsafe_allow_html=True)
+            show_score_explanation(float(result["probability"]))
         else:
             st.markdown(
                 """
@@ -559,7 +623,7 @@ with result_column:
                     <p>Complete the profile on the left, then run an assessment to see a clear, model-based signal.</p>
                     <div class="empty-steps" aria-label="How to get an estimate">
                         <div class="empty-step"><span class="step-number">1</span><span>Add your current financial snapshot.</span></div>
-                        <div class="empty-step"><span class="step-number">2</span><span>Review the score and contributing ranges.</span></div>
+                        <div class="empty-step"><span class="step-number">2</span><span>Review the score and input reference ranges.</span></div>
                     </div>
                 </section>
                 """,
